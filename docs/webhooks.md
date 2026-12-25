@@ -73,7 +73,9 @@ Deleting a binned invoice for good also deletes its e-way bills. You get one
 
 Retries run for about a day, so events can arrive out of order: `invoice.binned`
 can arrive after `invoice.restored`. Compare `created_at` for each record and
-ignore an event older than the one you have already applied.
+ignore an event older than the one you have already applied. `created_at` has
+second precision, so events with equal timestamps cannot be ordered by it;
+reconcile those through the API, which returns the current state.
 
 ## The request
 

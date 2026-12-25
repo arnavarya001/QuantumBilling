@@ -630,8 +630,12 @@ defmodule QuantumBilling.WebhooksOutgoingTest do
     test "every event type has a description on the webhooks page" do
       source = File.read!("lib/quantum_billing_web/live/settings/webhooks_live.ex")
 
+      assert [_, descriptions] =
+               Regex.run(~r/@event_descriptions\s*%\{(.*)\}/s, source),
+             "could not read @event_descriptions"
+
       for type <- Webhooks.event_types() do
-        assert source =~ ~s("#{type}" =>), "no description for #{type}"
+        assert descriptions =~ ~s("#{type}" =>), "no description for #{type}"
       end
     end
   end

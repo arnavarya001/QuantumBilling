@@ -1167,13 +1167,34 @@ defmodule QuantumBilling.Invoices do
   """
   def delete_invoice(invoice, opts \\ [])
 
-  def delete_invoice(%Invoice{deleted_at: %DateTime{}} = invoice, _opts), do: {:ok, invoice}
-
   def delete_invoice(%Invoice{} = invoice, opts) do
-    invoice
-    |> Invoice.bin_changeset()
-    |> Repo.update()
-    |> announce(:bin_invoice, opts)
+    case Repo.transaction(fn ->
+           case Repo.one(from i in Invoice, where: i.id == ^invoice.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %Invoice{deleted_at: %DateTime{}} = current ->
+               {:noop, current}
+
+             current ->
+               case current |> Invoice.bin_changeset() |> Repo.update() do
+                 {:ok, updated} -> {:transition, updated}
+                 {:error, changeset} -> Repo.rollback({:changeset, changeset})
+               end
+           end
+         end) do
+      {:ok, {:noop, current}} ->
+        {:ok, current}
+
+      {:ok, {:transition, updated}} ->
+        announce({:ok, updated}, :bin_invoice, opts)
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   @doc """
@@ -1181,13 +1202,34 @@ defmodule QuantumBilling.Invoices do
   """
   def restore_invoice(invoice, opts \\ [])
 
-  def restore_invoice(%Invoice{deleted_at: nil} = invoice, _opts), do: {:ok, invoice}
-
   def restore_invoice(%Invoice{} = invoice, opts) do
-    invoice
-    |> Invoice.restore_changeset()
-    |> Repo.update()
-    |> announce(:restore_invoice, opts)
+    case Repo.transaction(fn ->
+           case Repo.one(from i in Invoice, where: i.id == ^invoice.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %Invoice{deleted_at: nil} = current ->
+               {:noop, current}
+
+             current ->
+               case current |> Invoice.restore_changeset() |> Repo.update() do
+                 {:ok, updated} -> {:transition, updated}
+                 {:error, changeset} -> Repo.rollback({:changeset, changeset})
+               end
+           end
+         end) do
+      {:ok, {:noop, current}} ->
+        {:ok, current}
+
+      {:ok, {:transition, updated}} ->
+        announce({:ok, updated}, :restore_invoice, opts)
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   @doc "Deletes a binned invoice for good. Its e-way bills and credit notes cascade."
@@ -1196,18 +1238,40 @@ defmodule QuantumBilling.Invoices do
   def purge_invoice(%Invoice{deleted_at: nil}, _opts), do: {:error, :not_in_bin}
 
   def purge_invoice(%Invoice{} = invoice, opts) do
-    eway_bill_ids =
-      Repo.all(
-        from b in QuantumBilling.EWayBills.EWayBill,
-          where: b.invoice_id == ^invoice.id,
-          select: b.id
-      )
+    case Repo.transaction(fn ->
+           case Repo.one(from i in Invoice, where: i.id == ^invoice.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
 
-    opts = Keyword.put(opts, :eway_bill_ids, eway_bill_ids)
+             %Invoice{deleted_at: nil} ->
+               Repo.rollback(:not_in_bin)
 
-    invoice
-    |> Repo.delete()
-    |> announce(:purge_invoice, opts)
+             locked ->
+               eway_bill_ids =
+                 Repo.all(
+                   from b in QuantumBilling.EWayBills.EWayBill,
+                     where: b.invoice_id == ^locked.id,
+                     select: b.id
+                 )
+
+               case Repo.delete(locked) do
+                 {:ok, deleted} -> {deleted, eway_bill_ids}
+                 {:error, changeset} -> Repo.rollback({:changeset, changeset})
+               end
+           end
+         end) do
+      {:ok, {deleted, eway_bill_ids}} ->
+        announce({:ok, deleted}, :purge_invoice, Keyword.put(opts, :eway_bill_ids, eway_bill_ids))
+
+      {:error, :not_in_bin} ->
+        {:error, :not_in_bin}
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp announce({:ok, invoice} = result, action, opts) do
@@ -1243,8 +1307,6 @@ defmodule QuantumBilling.Invoices do
     broadcast_change(invoice, :invoice_changed)
     result
   end
-
-  defp announce({:error, _changeset} = result, _action, _opts), do: result
 
   defp with_company_snapshot(trusted, organization) do
     Map.merge(trusted, company_snapshot(organization))

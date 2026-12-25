@@ -421,29 +421,68 @@ defmodule QuantumBilling.EWayBills do
   """
   def delete_e_way_bill(bill, opts \\ [])
 
-  def delete_e_way_bill(%EWayBill{deleted_at: %DateTime{}} = bill, _opts), do: {:ok, bill}
-
   def delete_e_way_bill(%EWayBill{} = bill, opts) do
-    bill
-    |> EWayBill.bin_changeset()
-    |> Repo.update()
-    |> announce(:bin_e_way_bill, opts)
+    case Repo.transaction(fn ->
+           case Repo.one(from b in EWayBill, where: b.id == ^bill.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %EWayBill{deleted_at: %DateTime{}} = current ->
+               {:noop, current}
+
+             current ->
+               case current |> EWayBill.bin_changeset() |> Repo.update() do
+                 {:ok, updated} -> {:transition, updated}
+                 {:error, changeset} -> Repo.rollback({:changeset, changeset})
+               end
+           end
+         end) do
+      {:ok, {:noop, current}} ->
+        {:ok, current}
+
+      {:ok, {:transition, updated}} ->
+        announce({:ok, updated}, :bin_e_way_bill, opts)
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   @doc "Restores a bill. Returns `{:error, :invoice_has_live_bill}` if a newer live bill exists."
   def restore_e_way_bill(bill, opts \\ [])
 
-  def restore_e_way_bill(%EWayBill{deleted_at: nil} = bill, _opts), do: {:ok, bill}
-
   def restore_e_way_bill(%EWayBill{} = bill, opts) do
-    bill
-    |> EWayBill.restore_changeset()
-    |> Repo.update()
-    |> case do
-      {:error, %Ecto.Changeset{}} -> {:error, :invoice_has_live_bill}
-      result -> result
+    case Repo.transaction(fn ->
+           case Repo.one(from b in EWayBill, where: b.id == ^bill.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %EWayBill{deleted_at: nil} = current ->
+               {:noop, current}
+
+             current ->
+               case current |> EWayBill.restore_changeset() |> Repo.update() do
+                 {:ok, updated} -> {:transition, updated}
+                 {:error, %Ecto.Changeset{}} -> Repo.rollback(:invoice_has_live_bill)
+                 {:error, reason} -> Repo.rollback(reason)
+               end
+           end
+         end) do
+      {:ok, {:noop, current}} ->
+        {:ok, current}
+
+      {:ok, {:transition, updated}} ->
+        announce({:ok, updated}, :restore_e_way_bill, opts)
+
+      {:error, :invoice_has_live_bill} ->
+        {:error, :invoice_has_live_bill}
+
+      {:error, reason} ->
+        {:error, reason}
     end
-    |> announce(:restore_e_way_bill, opts)
   end
 
   @doc "Deletes a binned bill and its Part-B history. Returns `{:error, :not_in_bin}` otherwise."
