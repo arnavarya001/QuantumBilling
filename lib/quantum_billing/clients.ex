@@ -347,6 +347,9 @@ defmodule QuantumBilling.Clients do
     case event do
       :client_created -> Webhooks.publish("client.created", client.id)
       :client_updated -> Webhooks.publish("client.updated", client.id)
+      :client_binned -> Webhooks.publish("client.binned", client.id)
+      :client_restored -> Webhooks.publish("client.restored", client.id)
+      :client_purged -> Webhooks.publish("client.deleted", client.id)
       _other -> :ok
     end
 
@@ -373,7 +376,11 @@ defmodule QuantumBilling.Clients do
   end
 
   @doc "Restores a client. Returns `{:error, :gstin_taken}` if another now has its GSTIN."
-  def restore_client(%Client{} = client, opts \\ []) do
+  def restore_client(client, opts \\ [])
+
+  def restore_client(%Client{deleted_at: nil} = client, _opts), do: {:ok, client}
+
+  def restore_client(%Client{} = client, opts) do
     client
     |> Client.restore_changeset()
     |> Repo.update()

@@ -431,7 +431,11 @@ defmodule QuantumBilling.EWayBills do
   end
 
   @doc "Restores a bill. Returns `{:error, :invoice_has_live_bill}` if a newer live bill exists."
-  def restore_e_way_bill(%EWayBill{} = bill, opts \\ []) do
+  def restore_e_way_bill(bill, opts \\ [])
+
+  def restore_e_way_bill(%EWayBill{deleted_at: nil} = bill, _opts), do: {:ok, bill}
+
+  def restore_e_way_bill(%EWayBill{} = bill, opts) do
     bill
     |> EWayBill.restore_changeset()
     |> Repo.update()
@@ -458,6 +462,13 @@ defmodule QuantumBilling.EWayBills do
       user_id: Keyword.get(opts, :user_id),
       details: %{ewb_number: bill.ewb_number, invoice_id: bill.invoice_id, status: bill.status}
     )
+
+    case action do
+      :bin_e_way_bill -> Webhooks.publish("e_way_bill.binned", bill.id)
+      :restore_e_way_bill -> Webhooks.publish("e_way_bill.restored", bill.id)
+      :purge_e_way_bill -> Webhooks.publish("e_way_bill.deleted", bill.id)
+      _other -> :ok
+    end
 
     broadcast_change(bill)
     result

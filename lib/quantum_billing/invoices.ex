@@ -1165,7 +1165,11 @@ defmodule QuantumBilling.Invoices do
 
   `opts` may carry `:user_id` for the audit entry.
   """
-  def delete_invoice(%Invoice{} = invoice, opts \\ []) do
+  def delete_invoice(invoice, opts \\ [])
+
+  def delete_invoice(%Invoice{deleted_at: %DateTime{}} = invoice, _opts), do: {:ok, invoice}
+
+  def delete_invoice(%Invoice{} = invoice, opts) do
     invoice
     |> Invoice.bin_changeset()
     |> Repo.update()
@@ -1175,7 +1179,11 @@ defmodule QuantumBilling.Invoices do
   @doc """
   Takes an invoice back out of the Bin.
   """
-  def restore_invoice(%Invoice{} = invoice, opts \\ []) do
+  def restore_invoice(invoice, opts \\ [])
+
+  def restore_invoice(%Invoice{deleted_at: nil} = invoice, _opts), do: {:ok, invoice}
+
+  def restore_invoice(%Invoice{} = invoice, opts) do
     invoice
     |> Invoice.restore_changeset()
     |> Repo.update()
@@ -1188,6 +1196,15 @@ defmodule QuantumBilling.Invoices do
   def purge_invoice(%Invoice{deleted_at: nil}, _opts), do: {:error, :not_in_bin}
 
   def purge_invoice(%Invoice{} = invoice, opts) do
+    eway_bill_ids =
+      Repo.all(
+        from b in QuantumBilling.EWayBills.EWayBill,
+          where: b.invoice_id == ^invoice.id,
+          select: b.id
+      )
+
+    opts = Keyword.put(opts, :eway_bill_ids, eway_bill_ids)
+
     invoice
     |> Repo.delete()
     |> announce(:purge_invoice, opts)
@@ -1204,6 +1221,24 @@ defmodule QuantumBilling.Invoices do
         grand_total: div(invoice.grand_total || 0, QuantumBilling.Currency.unit(invoice.currency))
       }
     )
+
+    case action do
+      :bin_invoice ->
+        Webhooks.publish("invoice.binned", invoice.id)
+
+      :restore_invoice ->
+        Webhooks.publish("invoice.restored", invoice.id)
+
+      :purge_invoice ->
+        Webhooks.publish("invoice.deleted", invoice.id)
+
+        for bill_id <- Keyword.get(opts, :eway_bill_ids, []) do
+          Webhooks.publish("e_way_bill.deleted", bill_id)
+        end
+
+      _other ->
+        :ok
+    end
 
     broadcast_change(invoice, :invoice_changed)
     result
