@@ -118,8 +118,9 @@ should say what could happen before it.
 
 ## Checks
 
-There's no CI yet, so reviewers rely on you having run these. Say in the pull
-request that you did.
+GitHub Actions runs these checks on every pull request and on pushes to `main`
+(see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run them locally
+before you push, and say in the pull request that you did.
 
 ```bash
 mix precommit
@@ -293,7 +294,8 @@ In the description, cover:
 
 - **What and why:** the problem and how the change solves it. Link the issue.
 - **How you tested it:** the tests you added, and confirmation that
-  `mix precommit` (and Sobelow, if relevant) ran clean.
+  `mix precommit` (and Sobelow, if relevant) ran clean. CI runs the same
+  checks on the pull request; a failing check must pass before merge.
 - **Screenshots** for visible UI changes, and confirmation that they pass the
   [accessibility checklist](ACCESSIBILITY.md#contributor-checklist).
 - **Migrations:** whether they're public or tenant, whether they change
