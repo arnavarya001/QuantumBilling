@@ -71,6 +71,10 @@ record.
 Deleting a binned invoice for good also deletes its e-way bills. You get one
 `e_way_bill.deleted` for each of them, besides `invoice.deleted`.
 
+Restoring an e-way bill while its invoice is still binned publishes
+`e_way_bill.restored`, but the bill cannot be fetched until the invoice is
+restored too. Reconcile through the API, which returns the current state.
+
 Retries run for about a day, so events can arrive out of order: `invoice.binned`
 can arrive after `invoice.restored`. Compare `created_at` for each record and
 ignore an event older than the one you have already applied. `created_at` has

@@ -491,9 +491,36 @@ defmodule QuantumBilling.EWayBills do
   def purge_e_way_bill(%EWayBill{deleted_at: nil}, _opts), do: {:error, :not_in_bin}
 
   def purge_e_way_bill(%EWayBill{} = bill, opts) do
-    bill
-    |> Repo.delete()
-    |> announce(:purge_e_way_bill, opts)
+    case Repo.transaction(fn ->
+           case Repo.one(from b in EWayBill, where: b.id == ^bill.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %EWayBill{deleted_at: nil} ->
+               Repo.rollback(:not_in_bin)
+
+             locked ->
+               case Repo.delete(locked) do
+                 {:ok, deleted} -> deleted
+                 {:error, changeset} -> Repo.rollback({:changeset, changeset})
+               end
+           end
+         end) do
+      {:ok, deleted} ->
+        announce({:ok, deleted}, :purge_e_way_bill, opts)
+
+      {:error, :not_found} ->
+        {:error, :not_found}
+
+      {:error, :not_in_bin} ->
+        {:error, :not_in_bin}
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp announce({:ok, %EWayBill{} = bill} = result, action, opts) do

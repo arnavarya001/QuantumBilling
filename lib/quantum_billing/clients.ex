@@ -439,13 +439,39 @@ defmodule QuantumBilling.Clients do
   def purge_client(%Client{deleted_at: nil}, _opts), do: {:error, :not_in_bin}
 
   def purge_client(%Client{} = client, opts) do
-    if in_use?(client) do
-      {:error, :in_use}
-    else
-      client
-      |> Repo.delete()
-      |> audited(:purge_client, opts)
-      |> announce(:client_purged)
+    case Repo.transaction(fn ->
+           case Repo.one(from c in Client, where: c.id == ^client.id, lock: "FOR UPDATE") do
+             nil ->
+               Repo.rollback(:not_found)
+
+             %Client{deleted_at: nil} ->
+               Repo.rollback(:not_in_bin)
+
+             locked ->
+               if in_use?(locked) do
+                 Repo.rollback(:in_use)
+               else
+                 case Repo.delete(locked) do
+                   {:ok, deleted} -> deleted
+                   {:error, changeset} -> Repo.rollback({:changeset, changeset})
+                 end
+               end
+           end
+         end) do
+      {:ok, deleted} ->
+        {:ok, deleted} |> audited(:purge_client, opts) |> announce(:client_purged)
+
+      {:error, :not_in_bin} ->
+        {:error, :not_in_bin}
+
+      {:error, :in_use} ->
+        {:error, :in_use}
+
+      {:error, {:changeset, changeset}} ->
+        {:error, changeset}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
