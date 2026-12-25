@@ -254,8 +254,8 @@ defmodule QuantumBillingWeb.PrivacyLive do
 
           <li>
             <strong>Sign-in history</strong>
-            (IP address, browser and sign-in method) — one year (365 days). New-address alerts
-            look back 180 days.
+            (IP address, browser and sign-in method) — at least 365 days, with expired records
+            removed on the user's next sign-in. New-address alerts look back 180 days.
           </li>
 
           <li>
