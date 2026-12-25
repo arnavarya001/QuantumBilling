@@ -45,7 +45,7 @@ DB_NAME=quantum_billing_dev
 DB_NAME_TEST=quantum_billing_test
 ```
 
-The official `postgres:16-alpine` image includes `pg_trgm`. `mix ecto.create` creates the development and test databases. Complete the secret-key portion of step 1 (`SECRET_KEY_BASE`, `TOTP_ENCRYPTION_KEY`, and `SECRETS_ENCRYPTION_KEY`) before continuing, then continue with step 2 of the native setup below. Stop the container with `docker compose -f docker-compose.local.yml down`; add `-v` only when you want to delete the stored database data.
+The official `postgres:16-alpine` image includes `pg_trgm`. Complete the secret-key portion of step 1 (`SECRET_KEY_BASE`, `TOTP_ENCRYPTION_KEY`, and `SECRETS_ENCRYPTION_KEY`) before continuing, then run the native setup from step 2 below. `mix ecto.create` (step 3) creates the development database (`DB_NAME`, default `quantum_billing_dev`); the test database (`DB_NAME_TEST`, default `quantum_billing_test`) is created automatically when you run `mix test`, which runs `ecto.create` under `MIX_ENV=test`. Likewise, `mix ecto.migrate` (step 3) applies public and tenant migrations to the development database, while `mix test` applies them to the test database. Stop the container with `docker compose -f docker-compose.local.yml down`; add `-v` only when you want to delete the stored database data.
 
 ## Native development setup
 
