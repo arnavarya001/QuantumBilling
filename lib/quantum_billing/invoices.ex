@@ -1247,12 +1247,14 @@ defmodule QuantumBilling.Invoices do
                Repo.rollback(:not_in_bin)
 
              locked ->
-               eway_bill_ids =
-                 Repo.all(
-                   from b in QuantumBilling.EWayBills.EWayBill,
-                     where: b.invoice_id == ^locked.id,
-                     select: b.id
-                 )
+               bill_query =
+                 from b in QuantumBilling.EWayBills.EWayBill,
+                   where: b.invoice_id == ^locked.id,
+                   select: b.id
+
+               {_count, deleted_bill_ids} = Repo.delete_all(bill_query)
+
+               eway_bill_ids = deleted_bill_ids || []
 
                case Repo.delete(locked) do
                  {:ok, deleted} -> {deleted, eway_bill_ids}
